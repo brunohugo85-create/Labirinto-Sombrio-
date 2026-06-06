@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>LABIRINTO SOMBRIO - Jogo de Sobrevivência</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: radial-gradient(circle at center, #0a0f1e 0%, #03060c 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', 'Monaco', monospace;
+            touch-action: manipulation;
+            padding: 10px;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 850px;
+        }
+
+        .hud {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+            border-radius: 20px;
+            padding: 10px 15px;
+            margin-bottom: 15px;
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            border: 1px solid #2aff9e44;
+            box-shadow: 0 0 15px rgba(0,255,170,0.2);
+            font-weight: bold;
+        }
+
+        .stat {
+            background: #11161f;
+            padding: 5px 12px;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: #ccf;
+            font-size: 1rem;
+            font-weight: bold;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 16px;
+            box-shadow: 0 0 0 2px #2aff9e66, 0 5px 20px black;
+            background-color: #0a0c12;
+            cursor: pointer;
+            width: 100%;
+            height: auto;
+            max-width: 700px;
+            aspect-ratio: 1/1;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            width: 100%;
+        }
+
+        .btn {
+            background: #1e2a2f;
+            border: none;
+            color: #0ff;
+            font-size: 1.5rem;
+            padding: 10px 20px;
+            border-radius: 50px;
+            font-weight: bold;
+            font-family: monospace;
+            box-shadow: 0 4px 0 #0a4450;
+            transition: 0.05s linear;
+            cursor: pointer;
+            min-width: 70px;
+        }
+
+        .btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #0a4450;
+        }
+
+        .attack-btn {
+            background: #8b0000cc;
+            color: #ffaa88;
+            box-shadow: 0 4px 0 #4a0000;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            font-family: monospace;
+            color: #cfc;
+            text-align: center;
+        }
+
+        .overlay-card {
+            background: #0b121ecc;
+            border: 2px solid #0feb9e;
+            border-radius: 30px;
+            padding: 25px 20px;
+            width: 85%;
+            max-width: 350px;
+            box-shadow: 0 0 30px #00ffaa33;
+        }
+
+        .overlay button {
+            background: #1f3a3f;
+            border: none;
+            font-size: 1.2rem;
+            margin: 8px;
+            padding: 10px 20px;
+            border-radius: 40px;
+            color: #c0ffd0;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .info-text {
+            margin-top: 15px;
+            padding: 10px;
+            background: #00000088;
+            border-radius: 15px;
+            font-size: 0.9rem;
+        }
+
+        @keyframes damageFlash {
+            0% { filter: brightness(1); }
+            50% { filter: brightness(2) drop-shadow(0 0 5px red); }
+            100% { filter: brightness(1); }
+        }
+
+        .damage-effect {
+            animation: damageFlash 0.2s ease 2;
+        }
+    </style>
+</head>
+<body>
+<div class="game-container">
+    <div class="hud">
+        <div class="stat">❤️ <span id="livesCount">3</span></div>
+        <div class="stat">🔪 <span id="knivesCount">0</span></div>
+        <div class="stat">🏆 <span id="phaseLevel">1</span></div>
+        <div class="stat">⏱️ <span id="timerLabel">5:00</span></div>
+        <div class="stat">👹 <span id="creatureCount">1</span></div>
+    </div>
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div class="controls">
+        <button class="btn" id="btnUp">▲</button>
+        <button class="btn" id="btnLeft">◀</button>
+        <button class="btn" id="btnDown">▼</button>
+        <button class="btn" id="btnRight">▶</button>
+        <button class="btn attack-btn" id="attackBtn">⚔️ ATACAR</button>
+    </div>
+</div>
+
+<script>
+    (function(){
+        // ==================== CONFIGURAÇÕES ====================
+        const SIZE = 19; // Tamanho ímpar para labirinto
+        let walls = [];
+        let player = { x: 1, y: 1, lives: 3, knives: 0 };
+        let creatures = [];
+        let exitPos = { x: SIZE-2, y: SIZE-2 };
+        let knivesMap = [];
+        let phase = 1;
+        let gameActive = true;
+        let victoryFlag = false;
+        let animationId = null;
+        let mazeChangeTimer = 300; // 5 minutos em segundos
+        let lastSecond = 0;
+        let attackCooldown = false;
+        let floatingTexts = [];
+        
+        // DOM Elements
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const livesSpan = document.getElementById("livesCount");
+        const knivesSpan = document.getElementById("knivesCount");
+        const phaseSpan = document.getElementById("phaseLevel");
+        const timerSpan = document.getElementById("timerLabel");
+        const creatureCountSpan = document.getElementById("creatureCount");
+        
+        // Recordes
+        let bestPhase = localStorage.getItem("shadowBestPhase") ? parseInt(localStorage.getItem("shadowBestPhase")) : 1;
+        let bestTime = localStorage.getItem("shadowBestTime") ? parseFloat(localStorage.getItem("shadowBestTime")) : 0;
+        let totalWins = localStorage.getItem("shadowTotalWins") ? parseInt(localStorage.getItem("shadowTotalWins")) : 0;
+        
+        // ==================== FUNÇÕES DE ÁUDIO ====================
+        function playSound(type) {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                gain.gain.value = 0.15;
+                
+                let freq = 800;
+                let duration = 0.15;
+                switch(type) {
+                    case 'collect': freq = 1200; duration = 0.1; break;
+                    case 'attack': freq = 300; duration = 0.15; gain.gain.value = 0.12; break;
+                    case 'damage': freq = 180; duration = 0.25; gain.gain.value = 0.2; break;
+                    case 'victory': freq = 880; duration = 0.4; gain.gain.value = 0.15; break;
+                    case 'gameover': freq = 110; duration = 0.6; gain.gain.value = 0.15; break;
+                    case 'mazechange': freq = 440; duration = 0.2; break;
+                }
+                osc.frequency.value = freq;
+                osc.start();
+                gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration);
+                osc.stop(audioCtx.currentTime + duration);
+                audioCtx.resume();
+            } catch(e) { console.log("Audio error:", e); }
+        }
+        
+        // ==================== GERAÇÃO DO LABIRINTO ====================
+        function generateMaze() {
+            let maze = Array(SIZE).fill().map(() => Array(SIZE).fill(true));
+            
+            // Inicializar células como caminho (apenas ímpares)
+            for(let i = 1; i < SIZE-1; i++) {
+                for(let j = 1; j < SIZE-1; j++) {
+                    maze[i][j] = (i % 2 === 0 || j % 2 === 0);
+                }
+            }
+            
+            // Algoritmo DFS para criar labirinto
+            let stack = [];
+            let start = { x: 1, y: 1 };
+            maze[start.x][start.y] = false;
+            stack.push(start);
+            
+            while(stack.length > 0) {
+                let current = stack[stack.length - 1];
+                let neighbors = [];
+                
+                // Verificar vizinhos a 2 células de distância
+                let dirs = [[-2,0], [2,0], [0,-2], [0,2]];
+                for(let dir of dirs) {
+                    let nx = current.x + dir[0];
+                    let ny = current.y + dir[1];
+                    if(nx > 0 && nx < SIZE-1 && ny > 0 && ny < SIZE-1 && maze[nx][ny] === true) {
+                        neighbors.push({ x: nx, y: ny, wallX: current.x + dir[0]/2, wallY: current.y + dir[1]/2 });
+                    }
+                }
+                
+                if(neighbors.length > 0) {
+                    let next = neighbors[Math.floor(Math.random() * neighbors.length)];
+                    maze[next.x][next.y] = false;
+                    maze[next.wallX][next.wallY] = false;
+                    stack.push({ x: next.x, y: next.y });
+                } else {
+                    stack.pop();
+                }
+            }
+            
+            // Garantir bordas como paredes
+            for(let i = 0; i < SIZE; i++) {
+                maze[0][i] = true;
+                maze[SIZE-1][i] = true;
+                maze[i][0] = true;
+                maze[i][SIZE-1] = true;
+            }
+            
+            return maze;
+        }
+        
+        // ==================== POSIÇÕES SEGURAS ====================
+        function getRandomSafePos() {
+            let free = [];
+            for(let i = 1; i < SIZE-1; i++) {
+                for(let j = 1; j < SIZE-1; j++) {
+                    if(!walls[i][j]) free.push({x: i, y: j});
+                }
+            }
+            if(free.length === 0) return {x: 1, y: 1};
+            return free[Math.floor(Math.random() * free.length)];
+        }
+        
+        // ==================== GERAR FACAS ====================
+        function generateKnives(count) {
+            knivesMap = [];
+            for(let k = 0; k < count; k++) {
+                let pos = getRandomSafePos();
+                let isDuplicate = knivesMap.some(knife => knife.x === pos.x && knife.y === pos.y);
+                let isPlayer = (pos.x === player.x && pos.y === player.y);
+                let isExit = (pos.x === exitPos.x && pos.y === exitPos.y);
+                if(!isDuplicate && !isPlayer && !isExit) {
+                    knivesMap.push(pos);
+                } else {
+                    k--;
+                    if(k < 0) break;
+                }
+            }
+        }
+        
+        // ==================== RECONSTRUIR LABIRINTO ====================
+        function rebuildMaze() {
+            walls = generateMaze();
+            
+            // Reposicionar jogador
+            let newPos = getRandomSafePos();
+            player.x = newPos.x;
+            player.y = newPos.y;
+            
+            // Reposicionar saída
+            do {
+                exitPos = getRandomSafePos();
+            } while((exitPos.x === player.x && exitPos.y === player.y) || Math.abs(exitPos.x - player.x) + Math.abs(exitPos.y - player.y) < 5);
+            
+            // Recriar criaturas
+            let creatureCount = Math.min(phase, 4);
+            creatures = [];
+            for(let i = 0; i < creatureCount; i++) {
+                let pos;
+                do {
+                    pos = getRandomSafePos();
+                } while((pos.x === player.x && pos.y === player.y) || 
+                        (pos.x === exitPos.x && pos.y === exitPos.y) ||
+                        creatures.some(c => c.x === pos.x && c.y === pos.y));
+                creatures.push({
+                    x: pos.x,
+                    y: pos.y,
+                    stunnedTimer: 0,
+                    speed: 0.8 + (phase * 0.12)
+                });
+            }
+            
+            // Gerar facas
+            generateKnives(6 + Math.floor(phase / 2));
+            
+            creatureCountSpan.innerText = creatures.length;
+            playSound('mazechange');
+        }
+        
+        // ==================== DANO AO JOGADOR ====================
+        function damagePlayer() {
+            if(!gameActive) return;
+            
+            player.lives--;
+            updateUI();
+            playSound('damage');
+            
+            // Efeito visual de dano
+            canvas.classList.add('damage-effect');
+            setTimeout(() => canvas.classList.remove('damage-effect'), 300);
+            
+            if(player.lives <= 0) {
+                gameActive = false;
+                showGameOver();
+                return;
+            }
+            
+            // Teleportar para posição segura
+            let safePos = getRandomSafePos();
+            player.x = safePos.x;
+            player.y = safePos.y;
+            
+            // Atordoar criaturas próximas
+            creatures.forEach(c => { c.stunnedTimer = 0.8; });
+            
+            showFloatingText("❤️ PERDEU UMA VIDA!", player.x, player.y);
+        }
+        
+        // ==================== ATAQUE ====================
+        function attack() {
+            if(!gameActive) return;
+            if(attackCooldown) return;
+            if(player.knives <= 0) {
+                showFloatingText("❌ SEM FACAS!", player.x, player.y);
+                return;
+            }
+            
+            attackCooldown = true;
+            setTimeout(() => attackCooldown = false, 500);
+            
+            player.knives--;
+            updateUI();
+            playSound('attack');
+            
+            // Encontrar criatura mais próxima
+            let closest = null;
+            let minDist = 2.5;
+            for(let creature of creatures) {
+                let dist = Math.hypot(creature.x - player.x, creature.y - player.y);
+                if(dist < minDist) {
+                    minDist = dist;
+                    closest = creature;
+                }
+            }
+            
+            if(closest) {
+                // Empurrar criatura
+                let dx = closest.x - player.x;
+                let dy = closest.y - player.y;
+                if(dx === 0 && dy === 0) dx = 1;
+                let newX = closest.x + Math.sign(dx);
+                let newY = closest.y + Math.sign(dy);
+                
+                if(newX > 0 && newX < SIZE-1 && newY > 0 && newY < SIZE-1 && !walls[newX][newY]) {
+                    closest.x = newX;
+                    closest.y = newY;
+                }
+                closest.stunnedTimer = 2.0;
+                showFloatingText("💥 ATORDÔO!", closest.x, closest.y);
+            } else {
+                showFloatingText("⚠️ ERROU!", player.x, player.y);
+            }
+        }
+        
+        // ==================== MOVIMENTO DO JOGADOR ====================
+        function movePlayer(dx, dy) {
+            if(!gameActive) return false;
+            
+            let newX = player.x + dx;
+            let newY = player.y + dy;
+            
+            if(newX >= 0 && newX < SIZE && newY >= 0 && newY < SIZE && !walls[newX][newY]) {
+                player.x = newX;
+                player.y = newY;
+                
+                // Coletar faca
+                let knifeIndex = knivesMap.findIndex(k => k.x === player.x && k.y === player.y);
+                if(knifeIndex !== -1) {
+                    knivesMap.splice(knifeIndex, 1);
+                    player.knives++;
+                    updateUI();
+                    playSound('collect');
+                    showFloatingText("🔪 +1 FACA!", player.x, player.y);
+                }
+                
+                // Verificar vitória
+                if(player.x === exitPos.x && player.y === exitPos.y) {
+                    victory();
+                }
+                return true;
+            }
+            return false;
+        }
+        
+        // ==================== VITÓRIA ====================
+        function victory() {
+            if(victoryFlag) return;
+            victoryFlag = true;
+            gameActive = false;
+            playSound('victory');
+            
+            totalWins++;
+            localStorage.setItem("shadowTotalWins", totalWins);
+            
+            let timeSurvived = 300 - mazeChangeTimer;
+            if(phase > bestPhase) {
+                bestPhase = phase;
+                localStorage.setItem("shadowBestPhase", bestPhase);
+            }
+            if(timeSurvived > bestTime) {
+                bestTime = timeSurvived;
+                localStorage.setItem("shadowBestTime", bestTime);
+            }
+            
+            phase++;
+            if(phase > 4) phase = 4;
+            
+            showVictory();
+        }
+        
+        // ==================== IA DAS CRIATURAS ====================
+        function updateCreatures(deltaTime) {
+            for(let creature of creatures) {
+                if(creature.stunnedTimer > 0) {
+                    creature.stunnedTimer -= deltaTime;
+                    continue;
+                }
+                
+                // Perseguir jogador usando BFS simples
+                let dx = player.x - creature.x;
+                let dy = player.y - creature.y;
+                let moved = false;
+                
+                // Tentar mover na direção do jogador
+                let moves = [];
+                if(Math.abs(dx) > Math.abs(dy)) {
+                    if(dx !== 0) moves.push({dx: Math.sign(dx), dy: 0});
+                    if(dy !== 0) moves.push({dx: 0, dy: Math.sign(dy)});
+                } else {
+                    if(dy !== 0) moves.push({dx: 0, dy: Math.sign(dy)});
+                    if(dx !== 0) moves.push({dx: Math.sign(dx), dy: 0});
+                }
+                
+                for(let move of moves) {
+                    let newX = creature.x + move.dx;
+                    let newY = creature.y + move.dy;
+                    if(newX > 0 && newX < SIZE-1 && newY > 0 && newY < SIZE-1 && !walls[newX][newY]) {
+                        creature.x = newX;
+                        creature.y = newY;
+                        moved = true;
+                        break;
+                    }
+                }
+                
+                // Movimento aleatório se não conseguiu
+                if(!moved) {
+                    let randomMoves = [[-1,0], [1,0], [0,-1], [0,1]];
+                    for(let i = randomMoves.length - 1; i > 0; i--) {
+                        let j = Math.floor(Math.random() * (i + 1));
+                        [randomMoves[i], randomMoves[j]] = [randomMoves[j], randomMoves[i]];
+                    }
+                    for(let move of randomMoves) {
+                        let newX = creature.x + move[0];
+                        let newY = creature.y + move[1];
+                        if(newX > 0 && newX < SIZE-1 && newY > 0 && newY < SIZE-1 && !walls[newX][newY]) {
+                            creature.x = newX;
+                            creature.y = newY;
+                            break;
+                        }
+           
